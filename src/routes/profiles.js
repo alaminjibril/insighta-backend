@@ -85,36 +85,206 @@ router.post('/', async (req, res) => {
 /**
  * 2. GET /api/profiles
  */
+/**
+ * 2. GET /api/profiles
+ */
 router.get('/', async (req, res) => {
     try {
-        const { gender, country_id, age_group } = req.query;
+        let {
+            gender, age_group, country_id,
+            min_age, max_age,
+            min_gender_probability, min_country_probability,
+            sort_by = 'created_at', order = 'asc',
+            page = 1, limit = 10
+        } = req.query;
 
         let filter = {};
 
         if (gender) filter.gender = gender.toLowerCase();
-        if (country_id) filter.country_id = country_id.toUpperCase();
         if (age_group) filter.age_group = age_group.toLowerCase();
+        if (country_id) filter.country_id = country_id.toUpperCase();
 
-        const profiles = await Profile.find(filter);
+        // Numeric validations
+        const numericParams = {
+            min_age, max_age,
+            min_gender_probability, min_country_probability,
+            page, limit
+        };
+
+        for (const [key, val] of Object.entries(numericParams)) {
+            if (val !== undefined) {
+                const num = Number(val);
+                if (isNaN(num)) {
+                    return res.status(422).json({ status: 'error', message: 'Invalid query parameters' });
+                }
+                if ((key === 'page' || key === 'limit') && num <= 0) {
+                    return res.status(422).json({ status: 'error', message: 'Invalid query parameters' });
+                }
+            }
+        }
+
+        if (min_age) filter.age = { ...filter.age, $gte: Number(min_age) };
+        if (max_age) filter.age = { ...filter.age, $lte: Number(max_age) };
+        if (min_gender_probability) filter.gender_probability = { $gte: Number(min_gender_probability) };
+        if (min_country_probability) filter.country_probability = { $gte: Number(min_country_probability) };
+
+        // Sorting
+        const allowedSort = ['age', 'created_at', 'gender_probability'];
+        if (!allowedSort.includes(sort_by)) {
+            return res.status(422).json({ status: 'error', message: 'Invalid query parameters' });
+        }
+        if (order !== 'asc' && order !== 'desc') {
+            return res.status(422).json({ status: 'error', message: 'Invalid query parameters' });
+        }
+
+        const sortOrder = order === 'asc' ? 1 : -1;
+        const sortOption = { [sort_by]: sortOrder };
+
+        // Pagination
+        page = parseInt(page);
+        limit = Math.min(parseInt(limit), 50);
+        const skip = (page - 1) * limit;
+
+        const [profiles, total] = await Promise.all([
+            Profile.find(filter).sort(sortOption).skip(skip).limit(limit),
+            Profile.countDocuments(filter)
+        ]);
 
         return res.status(200).json({
             status: 'success',
-            count: profiles.length,
-            data: profiles.map(p => ({
-                id: p.id,
-                name: p.name,
-                gender: p.gender,
-                age: p.age,
-                age_group: p.age_group,
-                country_id: p.country_id
-            }))
+            page,
+            limit,
+            total,
+            data: profiles
         });
 
     } catch (error) {
-        return res.status(500).json({
-            status: 'error',
-            message: 'Internal server error'
+        return res.status(500).json({ status: 'error', message: 'Internal server error' });
+    }
+});
+
+/**
+ * 3. GET /api/profiles/search
+ */
+router.get('/search', async (req, res) => {
+    try {
+        let { q, page = 1, limit = 10 } = req.query;
+
+        if (!q || q.trim() === '') {
+            return res.status(400).json({ status: 'error', message: 'Unable to interpret query' });
+        }
+
+        const queryStr = q.toLowerCase();
+        let filter = {};
+        let filterExtracted = false;
+
+        // Gender
+        if (queryStr.includes('male and female') || queryStr.includes('female and male')) {
+            // No gender filter
+        } else if (queryStr.includes('females') || queryStr.includes('female')) {
+            filter.gender = 'female';
+            filterExtracted = true;
+        } else if (queryStr.includes('males') || queryStr.includes('male')) {
+            filter.gender = 'male';
+            filterExtracted = true;
+        }
+
+        // Age Keywords
+        if (queryStr.includes('young')) {
+            filter.age = { $gte: 16, $lte: 24 };
+            filterExtracted = true;
+        }
+
+        // Age regex patterns
+        const aboveMatch = queryStr.match(/(?:above|older than)\s+(\d+)/);
+        if (aboveMatch) {
+            filter.age = { ...filter.age, $gte: parseInt(aboveMatch[1]) };
+            filterExtracted = true;
+        }
+
+        const belowMatch = queryStr.match(/(?:below|younger than)\s+(\d+)/);
+        if (belowMatch) {
+            filter.age = { ...filter.age, $lte: parseInt(belowMatch[1]) };
+            filterExtracted = true;
+        }
+
+        const betweenMatch = queryStr.match(/between\s+(\d+)\s+and\s+(\d+)/);
+        if (betweenMatch) {
+            filter.age = { $gte: parseInt(betweenMatch[1]), $lte: parseInt(betweenMatch[2]) };
+            filterExtracted = true;
+        }
+
+        // Age groups
+        if (queryStr.includes('child') || queryStr.includes('children')) {
+            filter.age_group = 'child';
+            filterExtracted = true;
+        } else if (queryStr.includes('teen') || queryStr.includes('teens') || queryStr.includes('teenager') || queryStr.includes('teenagers')) {
+            filter.age_group = 'teenager';
+            filterExtracted = true;
+        } else if (queryStr.includes('adult') || queryStr.includes('adults')) {
+            filter.age_group = 'adult';
+            filterExtracted = true;
+        } else if (queryStr.includes('senior') || queryStr.includes('seniors') || queryStr.includes('elderly')) {
+            filter.age_group = 'senior';
+            filterExtracted = true;
+        }
+
+        // Country
+        const COUNTRY_MAP = {
+            "nigeria": "NG", "ghana": "GH", "kenya": "KE", "angola": "AO",
+            "ethiopia": "ET", "tanzania": "TZ", "uganda": "UG", "senegal": "SN",
+            "cameroon": "CM", "ivory coast": "CI", "cote d'ivoire": "CI",
+            "south africa": "ZA", "egypt": "EG", "morocco": "MA", "france": "FR",
+            "germany": "DE", "united kingdom": "GB", "uk": "GB", "england": "GB",
+            "united states": "US", "usa": "US", "america": "US", "india": "IN",
+            "china": "CN", "brazil": "BR", "mexico": "MX", "indonesia": "ID",
+            "pakistan": "PK", "bangladesh": "BD", "russia": "RU", "japan": "JP",
+            "spain": "ES", "italy": "IT", "portugal": "PT", "netherlands": "NL",
+            "canada": "CA", "australia": "AU", "argentina": "AR", "colombia": "CO",
+            "dr congo": "CD", "congo": "CG", "mali": "ML", "niger": "NE",
+            "burkina faso": "BF", "somalia": "SO", "zimbabwe": "ZW", "zambia": "ZM",
+            "rwanda": "RW", "benin": "BJ", "togo": "TG", "sierra leone": "SL",
+            "sudan": "SD", "south sudan": "SS", "mozambique": "MZ", "madagascar": "MG"
+        };
+
+        // Check for "from {country}", "in {country}" or standalone
+        for (const [name, code] of Object.entries(COUNTRY_MAP)) {
+            if (queryStr.includes(`from ${name}`) || queryStr.includes(`in ${name}`) || queryStr.includes(` ${name} `) || queryStr.startsWith(`${name} `) || queryStr.endsWith(` ${name}`) || queryStr === name) {
+                filter.country_id = code;
+                filterExtracted = true;
+                break;
+            }
+        }
+
+        if (!filterExtracted) {
+            return res.status(400).json({ status: 'error', message: 'Unable to interpret query' });
+        }
+
+        // Pagination
+        const p = Number(page);
+        const l = Number(limit);
+        if (isNaN(p) || isNaN(l) || p <= 0 || l <= 0) {
+            return res.status(422).json({ status: 'error', message: 'Invalid query parameters' });
+        }
+        const pageNum = parseInt(page);
+        const limitNum = Math.min(parseInt(limit), 50);
+        const skipNum = (pageNum - 1) * limitNum;
+
+        const [profiles, total] = await Promise.all([
+            Profile.find(filter).skip(skipNum).limit(limitNum),
+            Profile.countDocuments(filter)
+        ]);
+
+        return res.status(200).json({
+            status: 'success',
+            page: pageNum,
+            limit: limitNum,
+            total,
+            data: profiles
         });
+
+    } catch (error) {
+        return res.status(500).json({ status: 'error', message: 'Internal server error' });
     }
 });
 
