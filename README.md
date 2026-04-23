@@ -77,45 +77,48 @@ Fetches profiles with support for complex queries.
 - `min_country_probability`: number (0-1)
 
 **Sorting:**
-- `sort_by`: `age`, `created_at`, `gender_probability` (default: `created_at`)
-- `order`: `asc`, `desc` (default: `asc`)
+- `sort_by`: `age`, `created_at`, or `gender_probability` (default: `created_at`)
+- `order`: `asc` or `desc` (default: `asc`)
 
 **Pagination:**
 - `page`: positive integer (default: 1)
 - `limit`: positive integer, max 50 (default: 10)
 
+Response format:
+```json
+{
+  "status": "success",
+  "page": 1,
+  "limit": 10,
+  "total": 2026,
+  "data": [ ... ]
+}
+```
+
 ### 3. Natural Language Search
 **`GET /api/profiles/search?q=...`**
-Searches profiles using natural language.
+Searches profiles using a rule-based natural language parser. It supports `page` and `limit` parameters for pagination.
 
 **Example Queries:**
-1. `GET /api/profiles/search?q=females from nigeria`
-2. `GET /api/profiles/search?q=males above 30 in usa`
-3. `GET /api/profiles/search?q=young adults from kenya`
-4. `GET /api/profiles/search?q=seniors between 60 and 80`
-5. `GET /api/profiles/search?q=teenagers in ghana`
-
-### 4. Get Single Profile
-**`GET /api/profiles/:id`**
-Fetches a single full profile payload using its `id` (UUID v7).
-
-### 5. Delete Profile
-**`DELETE /api/profiles/:id`**
-Deletes a specific profile. Returns 204 No Content.
+1. `GET /api/profiles/search?q=young males from nigeria` (Gender: male, Age: 16-24, Country: NG)
+2. `GET /api/profiles/search?q=females above 30` (Gender: female, Min Age: 30)
+3. `GET /api/profiles/search?q=people from angola` (Country: AO)
+4. `GET /api/profiles/search?q=adult males from kenya` (Gender: male, Age Group: adult, Country: KE)
+5. `GET /api/profiles/search?q=male and female teenagers above 17` (Age Group: teenager, Min Age: 17)
 
 ---
 
 ## Deployment to Railway (Step by Step)
 
-1. **Push your code** to a GitHub repository.
-2. **Login to Railway** (railway.app).
-3. Click **"New Project"** -> **"Deploy from GitHub repo"**.
-4. Select your repository.
-5. Click **"Add Variables"** and enter:
-   - `MONGODB_URI`: Your MongoDB Atlas connection string.
-   - `PORT`: 3000 (Railway will assign one automatically if left out, but good to define).
-6. Railway will automatically detect the `npm start` script and deploy.
-7. Once deployed, Railway provides a public URL for your API.
+1. **GitHub Setup**: Push your code to a GitHub repository. Ensure `package.json` has `"start": "node src/index.js"`.
+2. **Railway Project**: Go to [Railway.app](https://railway.app), login, and click **"New Project"**.
+3. **Deploy**: Select **"Deploy from GitHub repo"** and choose your repository.
+4. **Environment Variables**:
+   - Go to the **Variables** tab of your new service.
+   - Click **"New Variable"** and add `MONGODB_URI` with your MongoDB Atlas connection string.
+   - Click **"New Variable"** and add `PORT` with `3000` (though Railway usually handles this).
+5. **Database Seeding**: Once deployed, you can run the seed script on your remote database by setting the local `.env` to point to your production DB and running `node seed.js` locally, or by using Railway's terminal to run `node seed.js`.
+6. **Public URL**: Railway will generate a domain (e.g., `xxx.up.railway.app`). Use this for testing your endpoints.
 
 ---
 
@@ -123,25 +126,25 @@ Deletes a specific profile. Returns 204 No Content.
 
 **Create Profile:**
 ```bash
-curl -X POST http://localhost:3000/api/profiles -H "Content-Type: application/json" -d '{"name": "John"}'
+curl -X POST http://localhost:3000/api/profiles -H "Content-Type: application/json" -d '{"name": "Ella"}'
 ```
 
 **List Profiles (Filter & Sort):**
 ```bash
-curl "http://localhost:3000/api/profiles?gender=male&sort_by=age&order=desc&limit=5"
+curl "http://localhost:3000/api/profiles?gender=female&min_age=20&sort_by=age&order=asc&limit=5"
 ```
 
 **Search Profiles:**
 ```bash
-curl "http://localhost:3000/api/profiles/search?q=females%20from%20nigeria"
+curl "http://localhost:3000/api/profiles/search?q=young%20males%20from%20nigeria&limit=5"
 ```
 
 **Get Profile by ID:**
 ```bash
-curl http://localhost:3000/api/profiles/REPLACE_WITH_UUID
+curl http://localhost:3000/api/profiles/REPLACE_WITH_UUID_V7
 ```
 
 **Delete Profile:**
 ```bash
-curl -X DELETE http://localhost:3000/api/profiles/REPLACE_WITH_UUID
+curl -X DELETE http://localhost:3000/api/profiles/REPLACE_WITH_UUID_V7
 ```

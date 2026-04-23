@@ -105,28 +105,33 @@ router.get('/', async (req, res) => {
         if (country_id) filter.country_id = country_id.toUpperCase();
 
         // Numeric validations
-        const numericParams = {
-            min_age, max_age,
-            min_gender_probability, min_country_probability,
-            page, limit
-        };
+        const numericCheck = [
+            { key: 'min_age', val: min_age },
+            { key: 'max_age', val: max_age },
+            { key: 'min_gender_probability', val: min_gender_probability },
+            { key: 'min_country_probability', val: min_country_probability },
+            { key: 'page', val: page },
+            { key: 'limit', val: limit }
+        ];
 
-        for (const [key, val] of Object.entries(numericParams)) {
-            if (val !== undefined) {
-                const num = Number(val);
+        for (const item of numericCheck) {
+            if (item.val !== undefined && item.val !== '') {
+                const num = Number(item.val);
                 if (isNaN(num)) {
                     return res.status(422).json({ status: 'error', message: 'Invalid query parameters' });
                 }
-                if ((key === 'page' || key === 'limit') && num <= 0) {
-                    return res.status(422).json({ status: 'error', message: 'Invalid query parameters' });
+                if ((item.key === 'page' || item.key === 'limit')) {
+                    if (!Number.isInteger(num) || num <= 0) {
+                        return res.status(422).json({ status: 'error', message: 'Invalid query parameters' });
+                    }
                 }
             }
         }
 
-        if (min_age) filter.age = { ...filter.age, $gte: Number(min_age) };
-        if (max_age) filter.age = { ...filter.age, $lte: Number(max_age) };
-        if (min_gender_probability) filter.gender_probability = { $gte: Number(min_gender_probability) };
-        if (min_country_probability) filter.country_probability = { $gte: Number(min_country_probability) };
+        if (min_age !== undefined && min_age !== '') filter.age = { ...filter.age, $gte: Number(min_age) };
+        if (max_age !== undefined && max_age !== '') filter.age = { ...filter.age, $lte: Number(max_age) };
+        if (min_gender_probability !== undefined && min_gender_probability !== '') filter.gender_probability = { $gte: Number(min_gender_probability) };
+        if (min_country_probability !== undefined && min_country_probability !== '') filter.country_probability = { $gte: Number(min_country_probability) };
 
         // Sorting
         const allowedSort = ['age', 'created_at', 'gender_probability'];
@@ -141,21 +146,33 @@ router.get('/', async (req, res) => {
         const sortOption = { [sort_by]: sortOrder };
 
         // Pagination
-        page = parseInt(page);
-        limit = Math.min(parseInt(limit), 50);
-        const skip = (page - 1) * limit;
+        const pageNum = parseInt(page);
+        const limitNum = Math.min(parseInt(limit), 50);
+        const skip = (pageNum - 1) * limitNum;
 
         const [profiles, total] = await Promise.all([
-            Profile.find(filter).sort(sortOption).skip(skip).limit(limit),
+            Profile.find(filter).sort(sortOption).skip(skip).limit(limitNum),
             Profile.countDocuments(filter)
         ]);
 
         return res.status(200).json({
             status: 'success',
-            page,
-            limit,
-            total,
-            data: profiles
+            page: pageNum,
+            limit: limitNum,
+            total: Number(total),
+            data: profiles.map(p => ({
+                id: p.id,
+                name: p.name,
+                gender: p.gender,
+                gender_probability: p.gender_probability,
+                sample_size: p.sample_size !== undefined ? p.sample_size : null,
+                age: p.age,
+                age_group: p.age_group,
+                country_id: p.country_id,
+                country_name: p.country_name,
+                country_probability: p.country_probability,
+                created_at: p.created_at
+            }))
         });
 
     } catch (error) {
@@ -263,7 +280,7 @@ router.get('/search', async (req, res) => {
         // Pagination
         const p = Number(page);
         const l = Number(limit);
-        if (isNaN(p) || isNaN(l) || p <= 0 || l <= 0) {
+        if (isNaN(p) || isNaN(l) || !Number.isInteger(p) || !Number.isInteger(l) || p <= 0 || l <= 0) {
             return res.status(422).json({ status: 'error', message: 'Invalid query parameters' });
         }
         const pageNum = parseInt(page);
@@ -279,8 +296,20 @@ router.get('/search', async (req, res) => {
             status: 'success',
             page: pageNum,
             limit: limitNum,
-            total,
-            data: profiles
+            total: Number(total),
+            data: profiles.map(p => ({
+                id: p.id,
+                name: p.name,
+                gender: p.gender,
+                gender_probability: p.gender_probability,
+                sample_size: p.sample_size !== undefined ? p.sample_size : null,
+                age: p.age,
+                age_group: p.age_group,
+                country_id: p.country_id,
+                country_name: p.country_name,
+                country_probability: p.country_probability,
+                created_at: p.created_at
+            }))
         });
 
     } catch (error) {
