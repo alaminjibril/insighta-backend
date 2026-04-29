@@ -14,6 +14,8 @@ const connectDB = async () => {
     }
 };
 
+// ── Profile ──────────────────────────────────────────────────────────────────
+
 const profileSchema = new mongoose.Schema({
     id: { type: String, required: true },
     name: { type: String, required: true, unique: true },
@@ -28,13 +30,6 @@ const profileSchema = new mongoose.Schema({
     created_at: { type: Date, default: Date.now }
 });
 
-profileSchema.index({ gender: 1 });
-profileSchema.index({ age: 1 });
-profileSchema.index({ age_group: 1 });
-profileSchema.index({ country_id: 1 });
-profileSchema.index({ created_at: -1 });
-profileSchema.index({ gender_probability: 1 });
-
 profileSchema.set('toJSON', {
     transform: (_, obj) => {
         delete obj._id;
@@ -44,6 +39,46 @@ profileSchema.set('toJSON', {
 
 const Profile = mongoose.model('Profile', profileSchema);
 
-module.exports = { connectDB, Profile };
+// ── User ─────────────────────────────────────────────────────────────────────
 
+const userSchema = new mongoose.Schema({
+    id: { type: String, required: true, unique: true },
+    github_id: { type: String, required: true, unique: true },
+    username: { type: String, required: true },
+    email: { type: String },
+    avatar_url: { type: String },
+    role: { type: String, enum: ['admin', 'analyst'], default: 'analyst' },
+    is_active: { type: Boolean, default: true },
+    last_login_at: { type: Date },
+    created_at: { type: Date, default: Date.now }
+});
 
+userSchema.set('toJSON', {
+    transform: (_, obj) => {
+        delete obj._id;
+        delete obj.__v;
+    }
+});
+
+const User = mongoose.model('User', userSchema);
+
+// ── RefreshToken ──────────────────────────────────────────────────────────────
+
+const refreshTokenSchema = new mongoose.Schema({
+    token: { type: String, required: true, unique: true },
+    user_id: { type: String, required: true },
+    expires_at: { type: Date, required: true },
+    is_used: { type: Boolean, default: false },
+    created_at: { type: Date, default: Date.now }
+});
+
+refreshTokenSchema.set('toJSON', {
+    transform: (_, obj) => {
+        delete obj._id;
+        delete obj.__v;
+    }
+});
+
+const RefreshToken = mongoose.model('RefreshToken', refreshTokenSchema);
+
+module.exports = { connectDB, Profile, User, RefreshToken };
